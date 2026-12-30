@@ -1,0 +1,22 @@
+{
+  "tested_at": "2026-12-11T10:29:15.742268+00:00",
+  "file_name": "RAG.mp4",
+  "file_extension": ".mp4",
+  "file_type": "Video",
+  "file_size_bytes": 2748610,
+  "file_size_human": "2.62 MB",
+  "original_content_chars": null,
+  "original_content_words": null,
+  "original_content_source": "unavailable_for_binary_media",
+  "extracted_text_chars": 1322,
+  "extracted_text_words": 218,
+  "extraction_percentage": null,
+  "section_count": 2,
+  "processing_time_seconds": 67.5653,
+  "processing_time_ms": 67565.29,
+  "status": "Success",
+  "error_details": null,
+  "extracted_text_preview": "[Audio Transcript (English)]\nImagine you have a college exam tomorrow, and you ask Char Gippity to explain your university exam guidelines,\nbut Char Gippity doesn't have access to your college latest rule book, so how will it give you the correct answer?\nThis is where Rag comes in. Think about Rag as giving Char Gippity access to your college rule book.\nWhen you ask a question, it first searches for the rule book, find the relevant information,\nand then uses it to answer your question. That's exactly what Rag does. Rag stands for\nRetrieval Augmented Generation. It allows an AI model to retrieve information from external sources\nlike PDF documentation and databases before generating an answer. Instead of relying on what it\nlearned during training, the AI can use your actual data to give more relevant and accurate answer.\nThat's how companies use Rag to build chatbot that can answer questions using their internal\ndocuments and business data.\n[On-Screen Text]\n[Frame @ 5.0s]\nChatGPT online\nExplain my universitys exam\nguidelines\n[Frame @ 10.0s]\nSo hou uill it giue 1ou\nthe correct answer?\n[Frame @ 15.0s]\nAI MODEL\nACCESS IRANTED\nUNIVERSITY RULEBOOK\n[Frame @ 20.0s]\nDOCUMENT\n[Frame @ 25.0s]\nRAG stunds for\n[Frame @ 30.0s]\nEXTERNAL DATA\nDocuments Knowledge\nBase\nRETRIVR\nAI MODEL\n[Frame @ 35.0s]\nTRAINING DATA ONLY",
+  "extracted_text_truncated_in_report": false,
+  "report_filename": "report_20261211_103023_310769_RAG.json"
+}

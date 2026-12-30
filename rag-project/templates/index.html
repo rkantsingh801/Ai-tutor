@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Pipeline Studio · Extract · Chunk · Embed · Vector DB</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+    <header class="top-nav">
+        <div class="nav-inner">
+            <div class="brand-group">
+                <button
+                    type="button"
+                    id="sidebar-toggle"
+                    class="icon-btn mobile-only"
+                    aria-label="Toggle workspace sidebar"
+                    aria-expanded="false"
+                >
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M3 6h18M3 12h18M3 18h18" stroke-linecap="round"/>
+                    </svg>
+                </button>
+                <div class="brand-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                        <path d="M2 17l10 5 10-5"/>
+                        <path d="M2 12l10 5 10-5"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="brand-title">RAG Data Pipeline Studio</h1>
+                    <p class="brand-subtitle">Unified Ingestion · Extract → Clean → Chunk → Embed → Local Vector DB</p>
+                </div>
+            </div>
+            <div class="nav-meta">
+                <span class="pill-badge runtime-pill-offline" id="nav-runtime-badge">Offline · Local</span>
+                <span class="pill-badge" id="nav-file-count">{{ files|length }} Files in data/</span>
+                <span class="pill-badge pill-accent" id="nav-db-docs">{{ vector_stats.total_documents }} Indexed Docs</span>
+                <span class="pill-badge pill-success" id="nav-db-chunks">{{ vector_stats.total_chunks }} Vectors</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="app-shell">
+        <aside class="sidebar" id="sidebar" aria-label="Source files and vector database index">
+            <div class="sidebar-tabs" role="tablist" aria-label="Sidebar sections">
+                <button type="button" id="sidebar-tab-files" class="sidebar-tab active" role="tab" aria-selected="true">
+                    data/ Files
+                </button>
+                <button type="button" id="sidebar-tab-index" class="sidebar-tab" role="tab" aria-selected="false">
+                    Vector DB (<span id="sidebar-index-count">{{ indexed_documents|length }}</span>)
+                </button>
+            </div>
+
+            <div id="sidebar-panel-files" class="sidebar-panel">
+                <div class="sidebar-header">
+                    <div>
+                        <h2 class="sidebar-title">Source Repository</h2>
+                        <p class="sidebar-caption">Click any file to run full pipeline</p>
+                    </div>
+                    <button type="button" id="scan-all-btn" class="btn btn-secondary btn-sm">
+                        Scan All
+                    </button>
+                </div>
+
+                <div class="sidebar-search">
+                    <input
+                        type="search"
+                        id="file-filter"
+                        class="input-control"
+                        placeholder="Filter files by name or type..."
+                        aria-label="Filter files in data folder"
+                    >
+                </div>
+
+                <div id="scan-summary" class="scan-summary hidden" role="status"></div>
+
+                <ul class="file-list" id="file-list">
+                    {% for item in files %}
+                    <li>
+                        <button
+                            type="button"
+                            class="file-item{% if initial_result and initial_result.filename == item.name %} active{% endif %}"
+                            data-filename="{{ item.name }}"
+                        >
+                            <span class="file-item-name" title="{{ item.name }}">{{ item.name }}</span>
+                            <span class="file-item-size">{{ (item.size_bytes / 1024)|round(1) }} KB</span>
+                        </button>
+                    </li>
+                    {% else %}
+                    <li class="file-list-empty">No supported files found in data/.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+
+            <div id="sidebar-panel-index" class="sidebar-panel hidden">
+                <div class="sidebar-header">
+                    <div>
+                        <h2 class="sidebar-title">Indexed Documents</h2>
+                        <p class="sidebar-caption">Persisted in FAISS + SQLite</p>
+                    </div>
+                    <button type="button" id="refresh-index-btn" class="btn btn-secondary btn-sm">
+                        Refresh
+                    </button>
+                </div>
+
+                <ul class="file-list" id="indexed-list">
+                    {% for doc in indexed_documents %}
+                    <li class="indexed-item" data-doc-id="{{ doc.document_id }}">
+                        <div class="indexed-item-main">
+                            <span class="indexed-item-title" title="{{ doc.file_name }}">{{ doc.file_name }}</span>
+                            <span class="indexed-item-meta">{{ doc.document_id }} · {{ doc.file_type|upper }} · {{ doc.chunk_count }} chunks</span>
+                        </div>
+                        <button type="button" class="icon-delete-btn" data-delete-doc="{{ doc.document_id }}" title="Remove from Vector DB">×</button>
+                    </li>
+                    {% else %}
+                    <li class="file-list-empty">No documents indexed in vector store yet.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </aside>
+
+        <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
+        <main class="main-content">
+            <!-- Hybrid Runtime & Voice Controls Card -->
+            <section class="card runtime-card" aria-labelledby="runtime-heading">
+                <div class="runtime-header">
+                    <div>
+                        <h2 id="runtime-heading" class="card-title">Hybrid Runtime &amp; Voice Controls</h2>
+                        <p class="card-description">
+                            Choose <strong>Offline (Local)</strong> or <strong>Online (Cloud Gemini)</strong> mode and select the voice profile for answers.
+                        </p>
+                    </div>
+                    <div class="runtime-header-actions">
+                        <div class="mode-switch" role="group" aria-label="Execution mode">
+                            <button type="button" id="mode-offline-btn" class="mode-switch-btn active" data-mode="offline">
+                                Offline (Local)
+                            </button>
+                            <button type="button" id="mode-online-btn" class="mode-switch-btn" data-mode="online">
+                                Online (Cloud Gemini)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="voice-controls-row" aria-label="Answer voice configuration">
+                    <div class="runtime-field">
+                        <span class="runtime-field-label">Answer Voice Choice</span>
+                        <div class="mode-switch" role="group" aria-label="Voice gender choice">
+                            <button type="button" id="voice-gender-men-btn" class="mode-switch-btn active" data-voice-gender="men">
+                                Men Voice
+                            </button>
+                            <button type="button" id="voice-gender-women-btn" class="mode-switch-btn" data-voice-gender="women">
+                                Women Voice
+                            </button>
+                        </div>
+                    </div>
+                    <label class="runtime-field">
+                        <span class="runtime-field-label">Voice Tone</span>
+                        <select id="voice-tone-select" class="input-control" aria-label="Select voice tone">
+                            <option value="professional" selected>Professional (Clear &amp; Authoritative)</option>
+                            <option value="natural">Natural (Warm &amp; Conversational)</option>
+                        </select>
+                    </label>
+                    <label class="runtime-field">
+                        <span class="runtime-field-label">Voice Model</span>
+                        <select id="voice-model-select" class="input-control" aria-label="Select voice model"></select>
+                    </label>
+                    <div class="voice-actions-box">
+                        <label class="control-checkbox">
+                            <input type="checkbox" id="voice-auto-speak" checked>
+                            <span>Auto-Speak Answers</span>
+                        </label>
+                        <button type="button" id="voice-preview-btn" class="btn btn-secondary btn-sm">
+                            Test Voice
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 4-Stage Pipeline Telemetry Stepper -->
+            <section class="pipeline-stepper card" aria-label="RAG pipeline stages">
+                <div class="step-card" id="step-extract" data-state="idle">
+                    <div class="step-head">
+                        <span class="step-num">1</span>
+                        <span class="step-name">Extract</span>
+                        <span class="step-badge" id="step-extract-time">Idle</span>
+                    </div>
+                    <p class="step-detail" id="step-extract-detail">PyMuPDF · OCR · Office · Media</p>
+                </div>
+                <div class="step-arrow" aria-hidden="true">→</div>
+                <div class="step-card" id="step-chunk" data-state="idle">
+                    <div class="step-head">
+                        <span class="step-num">2</span>
+                        <span class="step-name">Clean &amp; Chunk</span>
+                        <span class="step-badge" id="step-chunk-time">Idle</span>
+                    </div>
+                    <p class="step-detail" id="step-chunk-detail">Normalize · Dedup · Sentence Split</p>
+                </div>
+                <div class="step-arrow" aria-hidden="true">→</div>
+                <div class="step-card" id="step-embed" data-state="idle">
+                    <div class="step-head">
+                        <span class="step-num">3</span>
+                        <span class="step-name">Embed</span>
+                        <span class="step-badge" id="step-embed-time">Idle</span>
+                    </div>
+                    <p class="step-detail" id="step-embed-detail">{{ rag_defaults.embedding_model }}</p>
+                </div>
+                <div class="step-arrow" aria-hidden="true">→</div>
+                <div class="step-card" id="step-store" data-state="idle">
+                    <div class="step-head">
+                        <span class="step-num">4</span>
+                        <span class="step-name">Vector DB</span>
+                        <span class="step-badge" id="step-store-time">Idle</span>
+                    </div>
+                    <p class="step-detail" id="step-store-detail">FAISS IndexFlatIP + SQLite</p>
+                </div>
+            </section>
+
+            <!-- Upload & Pipeline Controls -->
+            <section class="card upload-card" aria-labelledby="upload-heading">
+                <div class="card-header">
+                    <div>
+                        <h2 id="upload-heading" class="card-title">Ingest Document into RAG Pipeline</h2>
+                        <p class="card-description">
+                            Upload any file or pick one from <code>data/</code> to run extraction, cleaning, chunking, embedding, and local vector indexing in one view.
+                        </p>
+                    </div>
+                    <span class="limit-note">Max {{ max_upload_mb }} MB</span>
+                </div>
+
+                <form id="upload-form" class="dropzone" enctype="multipart/form-data">
+                    <input type="file" id="pdf-input" name="file" class="sr-only">
+                    <div class="dropzone-content">
+                        <div class="dropzone-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="17 8 12 3 7 8"/>
+                                <line x1="12" y1="3" x2="12" y2="15"/>
+                            </svg>
+                        </div>
+                        <p class="dropzone-primary">Drag and drop any supported file here, or</p>
+                        <button type="button" id="choose-file-btn" class="btn btn-primary">
+                            Upload &amp; Run Pipeline
+                        </button>
+                        <p class="dropzone-hint">
+                            Supports PDF (with Urdu/English OCR), Word, PowerPoint, Excel/CSV, XML/HTML/JSON/Text, Images, Video/Audio, and ZIP.
+                        </p>
+                    </div>
+                </form>
+
+                <div class="pipeline-controls">
+                    <label class="control-field">
+                        <span>Chunk Size (chars)</span>
+                        <input type="number" id="chunk-size-input" class="input-control input-sm" value="{{ rag_defaults.chunk_size }}" min="100" max="4000" step="50">
+                    </label>
+                    <label class="control-field">
+                        <span>Chunk Overlap</span>
+                        <input type="number" id="chunk-overlap-input" class="input-control input-sm" value="{{ rag_defaults.chunk_overlap }}" min="0" max="1000" step="10">
+                    </label>
+                    <label class="control-checkbox">
+                        <input type="checkbox" id="auto-index-checkbox" checked>
+                        <span>Embed &amp; Store in Vector DB</span>
+                    </label>
+                    <div class="control-actions">
+                        <button type="button" id="rerun-pipeline-btn" class="btn btn-primary btn-sm" disabled>
+                            Re-run Pipeline on Current File
+                        </button>
+                        <button type="button" id="preview-chunks-btn" class="btn btn-secondary btn-sm" disabled>
+                            Preview Chunks Only
+                        </button>
+                    </div>
+                </div>
+
+                <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+            </section>
+
+            <!-- Unified KPI Telemetry Strip -->
+            <section class="stats-grid kpi-grid-6" aria-label="Pipeline metrics">
+                <article class="stat-card">
+                    <span class="stat-label">Document</span>
+                    <strong class="stat-value" id="meta-filename">—</strong>
+                    <span class="stat-sub" id="meta-doc-id">ID: —</span>
+                </article>
+                <article class="stat-card">
+                    <span class="stat-label">Status</span>
+                    <strong class="stat-value" id="meta-status">Ready</strong>
+                    <span class="stat-sub" id="meta-total-time">—</span>
+                </article>
+                <article class="stat-card">
+                    <span class="stat-label">Pages / Cleaned</span>
+                    <strong class="stat-value" id="meta-pages">0</strong>
+                    <span class="stat-sub" id="meta-chars">0 chars</span>
+                </article>
+                <article class="stat-card">
+                    <span class="stat-label">Chunks Created</span>
+                    <strong class="stat-value" id="meta-chunks">0</strong>
+                    <span class="stat-sub" id="meta-avg-chunk">Avg: 0 chars</span>
+                </article>
+                <article class="stat-card">
+                    <span class="stat-label">Embeddings</span>
+                    <strong class="stat-value" id="meta-embed-dim">—</strong>
+                    <span class="stat-sub" id="meta-embed-count">0 vectors</span>
+                </article>
+                <article class="stat-card">
+                    <span class="stat-label">Vector DB Total</span>
+                    <strong class="stat-value" id="meta-db-total">{{ vector_stats.total_chunks }}</strong>
+                    <span class="stat-sub" id="meta-db-docs">{{ vector_stats.total_documents }} doc(s)</span>
+                </article>
+            </section>
+
+            <!-- Unified Inspector Card -->
+            <section class="card viewer-card" aria-labelledby="viewer-heading">
+                <div class="viewer-header">
+                    <div>
+                        <h2 id="viewer-heading" class="card-title">Pipeline Stage Inspector</h2>
+                        <p class="card-description" id="viewer-subtitle">
+                            Upload a file or select one from <code>data/</code> to inspect extracted JSON, cleaned text, intelligent chunks, embeddings, and vector storage.
+                        </p>
+                    </div>
+                    <div class="viewer-controls">
+                        <div class="segmented-control" role="group" aria-label="Stage inspector mode">
+                            <button type="button" id="mode-chunks" class="seg-btn active">Chunks</button>
+                            <button type="button" id="mode-json" class="seg-btn">Extracted JSON</button>
+                            <button type="button" id="mode-cleaned" class="seg-btn">Cleaned Text</button>
+                            <button type="button" id="mode-embeddings" class="seg-btn">Embeddings &amp; DB</button>
+                            <button type="button" id="mode-pages" class="seg-btn">Sections</button>
+                        </div>
+                        <button type="button" id="wrap-toggle-btn" class="btn btn-secondary btn-sm active" aria-pressed="true">
+                            Wrap
+                        </button>
+                        <button type="button" id="copy-text-btn" class="btn btn-secondary btn-sm" disabled>
+                            Copy Output
+                        </button>
+                    </div>
+                </div>
+
+                <div id="chunk-filter-bar" class="chunk-filter-bar hidden">
+                    <input type="search" id="chunk-filter-input" class="input-control" placeholder="Filter generated chunks by keyword or page...">
+                    <span id="chunk-filter-count" class="chunk-filter-count">0 chunks</span>
+                </div>
+
+                <div class="viewer-body">
+                    <div id="viewer-empty" class="viewer-empty">
+                        <p>No pipeline run yet.</p>
+                        <span>Select a file from <code>data/</code> or upload a document above to run Extract → Clean → Chunk → Embed → Vector DB.</span>
+                    </div>
+                    <pre id="raw-text-output" class="raw-text-output wrap-enabled hidden" dir="auto" tabindex="0"></pre>
+                    <div id="page-list-output" class="page-list-output hidden"></div>
+                    <div id="embeddings-output" class="embeddings-output hidden"></div>
+                </div>
+            </section>
+
+            <!-- Live Semantic Vector Search & LlamaIndex RAG Playground -->
+            <section class="card search-card" aria-labelledby="search-heading">
+                <div class="card-header">
+                    <div>
+                        <h2 id="search-heading" class="card-title">LlamaIndex Semantic Vector Search Playground &amp; Grounded Q&amp;A</h2>
+                        <p class="card-description">
+                            Retrieve relevant chunks from the active vector namespace via LlamaIndex and synthesize cited answers with your selected Local Ollama or Cloud Gemini LLM.
+                        </p>
+                    </div>
+                    <span class="pill-badge" id="search-latency-badge">Ready</span>
+                </div>
+
+                <form id="vector-search-form" class="search-bar-form">
+                    <input
+                        type="search"
+                        id="vector-query-input"
+                        class="input-control search-query-input"
+                        placeholder="Ask a semantic question (e.g., Are hospitalization expenses covered?)"
+                        required
+                    >
+                    <select id="search-doc-filter" class="input-control search-select" aria-label="Filter by document">
+                        <option value="">All Documents</option>
+                        {% for doc in indexed_documents %}
+                        <option value="{{ doc.document_id }}">{{ doc.document_id }} · {{ doc.file_name }}</option>
+                        {% endfor %}
+                    </select>
+                    <select id="search-topk-select" class="input-control search-select-sm" aria-label="Top K results">
+                        <option value="3">Top 3</option>
+                        <option value="5" selected>Top 5</option>
+                        <option value="10">Top 10</option>
+                    </select>
+                    <label class="control-checkbox search-generate-toggle">
+                        <input type="checkbox" id="search-generate-answer" checked>
+                        <span>LLM Answer</span>
+                    </label>
+                    <button type="submit" id="vector-search-btn" class="btn btn-primary">
+                        Ask / Retrieve
+                    </button>
+                </form>
+
+                <div class="rag-stage-grid">
+                    <aside class="character-stage-card" id="character-stage-card" aria-label="Animated speaking character">
+                        <div class="character-stage-header">
+                            <div>
+                                <strong class="character-name" id="character-display-name">Ramakant</strong>
+                                <span class="character-role" id="character-role-label">AI Document Advisor · Male Voice</span>
+                            </div>
+                            <span class="status-chip status-chip-muted" id="character-live-pill">Ready</span>
+                        </div>
+                        <div class="character-viewport" id="character-viewport">
+                            <canvas id="character-canvas" width="457" height="545" aria-label="Ramakant speaking character portrait"></canvas>
+                            <div class="character-captions hidden" id="character-captions" aria-live="off"></div>
+                        </div>
+                        <div class="character-stage-controls">
+                            <select id="character-select" class="input-control input-sm" aria-label="Select speaking character">
+                                {% for char in characters %}
+                                <option value="{{ char.id }}"{% if char.id == default_character_id %} selected{% endif %}>{{ char.name }}</option>
+                                {% else %}
+                                <option value="ramakant">Ramakant</option>
+                                {% endfor %}
+                            </select>
+                            <input type="file" id="character-photo-input" accept=".jpg,.jpeg,.png,.webp" class="sr-only">
+                            <button type="button" id="character-upload-btn" class="btn btn-secondary btn-sm" title="Upload your own photo character">
+                                + Photo
+                            </button>
+                        </div>
+                    </aside>
+
+                    <div class="rag-qa-column">
+                        <div id="rag-answer-panel" class="rag-answer-panel hidden" aria-live="polite"></div>
+
+                        <div id="ragas-evaluation-panel" class="ragas-evaluation-panel hidden" aria-label="RAGAS evaluation matrix"></div>
+
+                        <div id="search-results-container" class="search-results-container">
+                            <div class="viewer-empty" id="search-empty-state">
+                                <p>Ready for LlamaIndex semantic retrieval &amp; live character response.</p>
+                                <span>Ingest a document above, then ask a question — <strong>Ramakant</strong> will answer with Male voice and synchronized face &amp; lip movements.</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        window.__INITIAL_RESULT__ = {{ initial_result | tojson if initial_result else "null" }};
+        window.__INITIAL_DOCUMENT__ = {{ initial_document | tojson if initial_document else "null" }};
+        window.__VECTOR_STATS__ = {{ vector_stats | tojson }};
+        window.__INDEXED_DOCUMENTS__ = {{ indexed_documents | tojson }};
+        window.__MODEL_INVENTORY__ = {{ model_inventory | tojson }};
+        window.__RAG_DEFAULTS__ = {{ rag_defaults | tojson }};
+        window.__CHARACTERS__ = {{ characters | tojson }};
+        window.__DEFAULT_CHARACTER_ID__ = {{ default_character_id | tojson }};
+        window.__INITIAL_RIG__ = {{ initial_rig | tojson if initial_rig else "null" }};
+    </script>
+    <script src="{{ url_for('static', filename='js/character_animator.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
